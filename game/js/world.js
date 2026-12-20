@@ -1,141 +1,152 @@
-// world.js — the Coral Archipelago: islands, heightfield, city, runway, sky palettes.
-// Everything is procedural and deterministic: the same seed always builds the same sea.
+/* SKYPOST world: seeded archipelago, mission definitions, spawning, projection. */
+(function (SP) {
+  "use strict";
 
-export const WORLD_R = 5200;           // playable radius, metres
-export const RUNWAY = { x: 0, z: 0, heading: 0, length: 620, width: 46, elev: 26 };
+  var U = {
+    clamp: function (v, a, b) { return v < a ? a : v > b ? b : v; },
+    lerp: function (a, b, t) { return a + (b - a) * t; },
+    /* Deterministic RNG so every sortie (and every screenshot) is reproducible. */
+    rng: function (seed) {
+      var s = seed >>> 0 || 1;
+      return function () {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+    },
+    pad3: function (n) { n = Math.round(n) % 360; if (n < 0) n += 360; return ("00" + n).slice(-3); }
+  };
+  SP.U = U;
 
-// Island table: centre, radius, peak height, character. One row = one recognisable place.
-export const ISLANDS = [
-  { name: "Home Cay",    x: 0,     z: 0,     r: 980,  h: 74,  kind: "home" },
-  { name: "Port Saffron",x: 1750,  z: 1500,  r: 1050, h: 96,  kind: "city" },
-  { name: "Mount Veska", x: -1900, z: 2300,  r: 1250, h: 430, kind: "volcano" },
-  { name: "Palm Sisters",x: -1500, z: -900,  r: 760,  h: 58,  kind: "palm" },
-  { name: "Kite Reef",   x: 1500,  z: -1400, r: 700,  h: 44,  kind: "reef" },
-  { name: "Gull Rock",   x: 400,   z: 3000,  r: 820,  h: 210, kind: "rock" },
-  { name: "Ember Atoll", x: -2600, z: 300,   r: 900,  h: 120, kind: "atoll" },
-  { name: "Lantern Isle",x: 2700,  z: 400,   r: 780,  h: 150, kind: "lantern" },
-];
+  SP.MISSIONS = [
+    { id: "rings",   name: "RING RUN",      need: 5, brief: "Thread 5 golden rings over the reef" },
+    { id: "drops",   name: "PACKAGE DROP",  need: 3, brief: "Drop 3 parcels on the lit island pads" },
+    { id: "landing", name: "STORM LANDING", need: 1, brief: "Ride the glide path onto Ember Strip" }
+  ];
 
-export const PALETTES = {
-  day:    { skyTop:"#1b7fd4", skyMid:"#57b6e8", skyLow:"#cdeffb", sun:"#fff3b0", sunX:.78, sunY:.16,
-            sea:"#1288b0", seaDeep:"#0f749c", foam:"#bdf3ff", haze:"rgba(190,235,255,.55)" },
-  golden: { skyTop:"#3a4a9e", skyMid:"#e2703a", skyLow:"#ffd98a", sun:"#ffdf8e", sunX:.16, sunY:.34,
-            sea:"#176b8a", seaDeep:"#125a76", foam:"#ffd9a0", haze:"rgba(255,190,120,.5)" },
-  dusk:   { skyTop:"#1c2450", skyMid:"#6a3d8f", skyLow:"#ff9e7a", sun:"#ffb37a", sunX:.84, sunY:.42,
-            sea:"#174a70", seaDeep:"#123e60", foam:"#c9a8ff", haze:"rgba(200,150,220,.45)" },
-};
+  /* Fixed backdrop islands: [x across sky, height, width, hueShift, volcano?] */
+  SP.BACKDROP = [
+    { x: 0.06, h: 0.16, w: 0.30, tone: 0, volcano: true },
+    { x: 0.34, h: 0.10, w: 0.24, tone: 1, volcano: false },
+    { x: 0.62, h: 0.13, w: 0.28, tone: 0, volcano: false },
+    { x: 0.88, h: 0.18, w: 0.32, tone: 1, volcano: true },
+    { x: 0.50, h: 0.07, w: 0.20, tone: 2, volcano: false }
+  ];
 
-function hash2(x, z) {
-  let n = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
-  return n - Math.floor(n);
-}
-export { hash2 };
+  function createWorld(seed, sortie) {
+    var rand = U.rng(seed * 7919 + sortie * 104729);
+    var world = {
+      rand: rand, sortie: sortie, time: 0, distance: 0,
+      objects: [], clouds: [], particles: [], parcels: [], floaters: [],
+      spawnTimer: 0.6, cloudTimer: 0, gust: 0, gustTimer: 4,
+      runwayZ: 1.35 /* storm-landing runway depth, 1 = far, 0 = touchdown */
+    };
+    for (var i = 0; i < 26; i++) {
+      world.clouds.push({
+        x: rand() * 2.4 - 1.2, y: rand() * 0.42, z: 0.15 + rand() * 0.95,
+        s: 0.6 + rand() * 1.15, dark: rand() < 0.22, drift: 0.004 + rand() * 0.01
+      });
+    }
+    return world;
+  }
 
-// Smooth value noise, two octaves — the wrinkles on every hillside.
-function noise(x, z) {
-  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
-  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
-  const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-// Terrain height in metres. Sea level is 0; negative is seabed (drawn as water).
-export function terrainHeight(x, z) {
-  let h = -26;
-  for (const isl of ISLANDS) {
-    const dx = x - isl.x, dz = z - isl.z;
-    const d = Math.sqrt(dx * dx + dz * dz) / isl.r;
-    if (d >= 1.35) continue;
-    const dome = Math.max(0, 1 - d * d);
-    let local = isl.h * dome * dome * (3 - 2 * dome);
-    if (isl.kind === "volcano" || isl.kind === "rock") {
-      local *= 0.8 + 0.34 * noise(x / 260, z / 260);           // craggy flanks
-      const crater = Math.max(0, 1 - d * 4.2);
-      if (isl.kind === "volcano") local -= isl.h * 0.34 * crater * crater;
+  /* What flies toward the pilot depends on the active mission. */
+  function spawnForMission(world, missionId) {
+    var r = world.rand, roll = r();
+    var hazardRate = missionId === "landing" ? 0.55 : 0.34;
+    if (roll < hazardRate) {
+      var kind = r() < 0.45 ? "balloon" : (r() < 0.62 ? "storm" : "birds");
+      world.objects.push({
+        kind: kind, x: r() * 1.7 - 0.85, alt: 900 + r() * 1900, z: 1.12,
+        seed: r() * 10, hit: false
+      });
+    } else if (missionId === "rings") {
+      world.objects.push({ kind: "ring", x: r() * 1.5 - 0.75, alt: 1000 + r() * 1700, z: 1.12, seed: r() * 10, hit: false });
+    } else if (missionId === "drops") {
+      world.objects.push({ kind: "pad", x: r() * 1.5 - 0.75, alt: 0, z: 1.12, seed: r() * 10, hit: false, dropped: false });
     } else {
-      local *= 0.82 + 0.36 * noise(x / 340, z / 340);
+      world.objects.push({ kind: "gate", x: r() * 0.9 - 0.45, alt: 850 + r() * 700, z: 1.12, seed: r() * 10, hit: false });
     }
-    if (local > h) h = local - 14 * Math.max(0, d - 0.92) * 8;  // beaches shelve into the sea
-  }
-  // Flatten Home Cay around the runway so landings have somewhere honest to happen.
-  const rx = Math.abs(x - RUNWAY.x), rz = Math.abs(z - RUNWAY.z);
-  if (rx < 360 && rz < RUNWAY.length / 2 + 620) {
-    const t = Math.min(1, Math.max(rx / 360, rz / (RUNWAY.length / 2 + 620)));
-    const s = t * t * (3 - 2 * t);
-    h = h * s + RUNWAY.elev * (1 - s);
-  }
-  return h;
-}
-
-// Ground colour by height, slope and a checker of field plots on low land.
-export function groundColor(x, z, h, slope, pal) {
-  const plot = (Math.floor(x / 150) + Math.floor(z / 150)) % 2 === 0;
-  if (h < 1.5) return slope > 0.5 ? pal.foam : (hash2(Math.floor(x/90), Math.floor(z/90)) > .88 ? pal.seaDeep : pal.sea);
-  if (h < 7)   return "#f2d492";                                   // sand
-  if (h < 46)  return plot ? "#43b34d" : "#4fbc57";                // fields
-  if (h < 110) return plot ? "#319544" : "#3aa34e";                // forest green
-  if (h < 210) return slope > 0.9 ? "#8a7a68" : "#4d7a44";         // high pasture / crag
-  if (h < 330) return slope > 0.7 ? "#7d7268" : "#9a8d7c";         // rock
-  return "#f4f8ff";                                                // snow cap
-}
-
-// City blocks for Port Saffron + Lantern Isle, generated once from the seed.
-export function buildCity() {
-  const blocks = [];
-  let s = 1234567;
-  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (const isl of ISLANDS) {
-    if (isl.kind !== "city" && isl.kind !== "lantern") continue;
-    const count = isl.kind === "city" ? 150 : 60;
-    for (let i = 0; i < count; i++) {
-      const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * isl.r * 0.52;
-      const x = isl.x + Math.cos(a) * rr, z = isl.z + Math.sin(a) * rr;
-      const base = terrainHeight(x, z);
-      if (base < 4) continue;
-      blocks.push({ x, z, base, w: 34 + rnd() * 42, d: 34 + rnd() * 42,
-        h: 26 + rnd() * rnd() * (isl.kind === "city" ? 150 : 80),
-        hue: ["#f6e3c5", "#f2b880", "#e88f6a", "#f9f0dc", "#d9e6ee", "#f4c95d"][Math.floor(rnd() * 6)],
-        roof: ["#b84a32", "#8f3b2c", "#c96f4a", "#5d7d8c"][Math.floor(rnd() * 4)] });
+    /* Decor islands slide past on both flanks so the sea never looks empty. */
+    if (r() < 0.72) {
+      world.objects.push({
+        kind: "isle", x: (r() < 0.5 ? -1 : 1) * (0.95 + r() * 0.75), alt: 0,
+        z: 1.15, seed: r() * 10, palms: 2 + Math.floor(r() * 4),
+        lighthouse: r() < 0.3, village: r() < 0.55, hit: true
+      });
     }
   }
-  return blocks;
-}
 
-// Palm / pine scatter, sampled on a jittered grid so forests read as forests.
-export function buildTrees() {
-  const trees = [];
-  for (let gx = -34; gx <= 34; gx++) for (let gz = -34; gz <= 34; gz++) {
-    const x = gx * 150 + (hash2(gx, gz) - .5) * 110;
-    const z = gz * 150 + (hash2(gz, gx * 3) - .5) * 110;
-    const h = terrainHeight(x, z);
-    if (h < 6 || h > 190) continue;
-    if (Math.abs(x) < 200 && z > -1500 && z < 620) continue;        // strip + approach corridor clear
-    const near = ISLANDS.find(i => Math.hypot(x - i.x, z - i.z) < i.r * 0.6);
-    trees.push({ x, z, base: h, s: 0.8 + hash2(gx * 7, gz) * 0.9,
-      palm: !near || near.kind === "palm" || near.kind === "home" || near.kind === "reef" });
+  function updateWorld(world, plane, missionId, dt) {
+    world.time += dt;
+    var approach = (plane.speed / 128) * 0.085; /* depth units per second */
+    world.distance += plane.speed * dt / 3600;
+    world.spawnTimer -= dt;
+    if (world.spawnTimer <= 0) {
+      spawnForMission(world, missionId);
+      world.spawnTimer = missionId === "landing" ? 1.55 : 1.9;
+    }
+    world.gustTimer -= dt;
+    if (world.gustTimer <= 0) {
+      world.gust = (world.rand() * 2 - 1) * (missionId === "landing" ? 0.55 : 0.22);
+      world.gustTimer = 2.6 + world.rand() * 3;
+    }
+    world.gust *= Math.pow(0.55, dt);
+    for (var i = world.objects.length - 1; i >= 0; i--) {
+      var o = world.objects[i];
+      o.z -= approach * dt * (o.kind === "isle" ? 0.82 : 1);
+      if (o.kind === "birds") o.x += Math.sin(world.time * 1.7 + o.seed) * dt * 0.12;
+      if (o.z < -0.16) world.objects.splice(i, 1);
+    }
+    world.clouds.forEach(function (c) {
+      c.z -= approach * dt * 0.55;
+      c.x += c.drift * dt + world.gust * dt * 0.05;
+      if (c.z < 0.02) { c.z = 1.05; c.x = world.rand() * 2.4 - 1.2; c.y = world.rand() * 0.42; }
+    });
+    if (missionId === "landing" && world.runwayZ > 0) {
+      world.runwayZ = Math.max(0, world.runwayZ - dt * 0.016 * (plane.speed / 110));
+    }
+    for (var p = world.particles.length - 1; p >= 0; p--) {
+      var pt = world.particles[p];
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.life -= dt;
+      if (pt.life <= 0) world.particles.splice(p, 1);
+    }
+    for (var f = world.floaters.length - 1; f >= 0; f--) {
+      world.floaters[f].y -= dt * 34; world.floaters[f].life -= dt;
+      if (world.floaters[f].life <= 0) world.floaters.splice(f, 1);
+    }
   }
-  return trees;
-}
 
-export function buildBoats() {
-  const boats = [];
-  let s = 987654;
-  const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647;
-  for (let i = 0; i < 26; i++) {
-    const x = (rnd() - .5) * 7600, z = (rnd() - .5) * 7600;
-    if (terrainHeight(x, z) > -4) continue;
-    boats.push({ x, z, a: rnd() * Math.PI * 2, sail: ["#ffffff", "#ffd166", "#ff8fa3", "#8be9fd"][i % 4] });
+  /* Perspective: z 1.12 far -> 0 at the plane. Returns screen pos + scale. */
+  function project(world, plane, o, W, H) {
+    var near = U.clamp(1 - o.z, 0, 1.18);
+    var persp = 0.05 + Math.pow(near, 2.1) * 1.55;
+    var horizon = H * 0.435;
+    var sx = W * 0.5 + (o.x - plane.x * 0.82) * W * 0.40 * persp;
+    var sy;
+    if (o.kind === "isle" || o.kind === "pad") {
+      sy = horizon + Math.pow(near, 1.7) * H * 0.52;
+    } else {
+      sy = horizon - (o.alt - plane.alt) / 1050 * H * 0.30 * persp + near * H * 0.10;
+    }
+    return { x: sx, y: sy, scale: persp, near: near, horizon: horizon };
   }
-  return boats;
-}
 
-export function buildClouds() {
-  const clouds = [];
-  let s = 24680;
-  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 46; i++) {
-    clouds.push({ x: (rnd() - .5) * 9000, z: (rnd() - .5) * 9000,
-      alt: 420 + rnd() * 520, s: 90 + rnd() * 190, drift: 2 + rnd() * 4 });
+  function burst(world, x, y, colour, n, speed) {
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2, v = (0.3 + Math.random() * 0.7) * (speed || 130);
+      world.particles.push({
+        x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 26,
+        life: 0.45 + Math.random() * 0.55, colour: colour, r: 2 + Math.random() * 3.4
+      });
+    }
   }
-  return clouds;
-}
+
+  function floater(world, x, y, text, colour) {
+    world.floaters.push({ x: x, y: y, text: text, colour: colour || "#ffd977", life: 1.35 });
+  }
+
+  SP.world = {
+    createWorld: createWorld, updateWorld: updateWorld,
+    project: project, burst: burst, floater: floater, spawnForMission: spawnForMission
+  };
+})(window.SKYPOST);

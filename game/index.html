@@ -3,13 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CORAL SKIES — Island Courier</title>
+<title>SKYPOST — Ember Archipelago</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main id="stage">
-  <canvas id="game" width="1280" height="720" aria-label="Coral Skies flight game"></canvas>
+  <canvas id="game" width="1280" height="720" aria-label="SKYPOST island courier flight game"></canvas>
+  <p id="fallback">SKYPOST needs a desktop browser with canvas. Arrow keys fly, W/S throttle, Space drops a package.</p>
 </main>
-<script type="module" src="js/main.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/world.js"></script>
+<script src="js/flight.js"></script>
+<script src="js/render.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>

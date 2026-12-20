@@ -1,187 +1,224 @@
-// flight.js — aircraft physics, the six courier sorties, fuel, damage and scoring.
-import { terrainHeight, RUNWAY, WORLD_R } from "./world.js";
+/* SKYPOST flight: throttle/turn/stall discipline, missions, fuel, hull, scoring. */
+(function (SP) {
+  "use strict";
+  var U = SP.U;
 
-// Six sorties, six different jobs. Each is a chain of objectives over the archipelago.
-export const MISSIONS = [
-  { name: "First Post", palette: "day", brief: "Thread the gold rings to Port Saffron, then come home.",
-    fuel: 100, objectives: [
-      { type: "ring", x: 420, z: 780, alt: 210, r: 62, label: "Ring 1 · climb out" },
-      { type: "ring", x: 980, z: 1180, alt: 260, r: 58, label: "Ring 2 · over the strait" },
-      { type: "ring", x: 1520, z: 1420, alt: 300, r: 54, label: "Ring 3 · Port Saffron" },
-      { type: "land", label: "Land back on Home Cay" } ] },
-  { name: "Medicine Drop", palette: "day", brief: "Drop the crate on the red buoy target off Kite Reef. SPACE to drop.",
-    fuel: 100, objectives: [
-      { type: "ring", x: 700, z: -620, alt: 240, r: 58, label: "Ring · southbound" },
-      { type: "drop", x: 1500, z: -1250, alt: 0, r: 130, label: "Drop zone · Kite Reef" },
-      { type: "land", label: "Land back on Home Cay" } ] },
-  { name: "Volcano Postcard", palette: "golden", brief: "Fly a low photo pass past Mount Veska's crater. Stay under 520 m near the peak.",
-    fuel: 95, objectives: [
-      { type: "ring", x: -800, z: 1100, alt: 330, r: 60, label: "Ring · golden hour" },
-      { type: "photo", x: -1900, z: 2300, alt: 520, r: 520, label: "Photo pass · crater" },
-      { type: "ring", x: -900, z: 900, alt: 300, r: 56, label: "Ring · homeward" },
-      { type: "land", label: "Land back on Home Cay" } ] },
-  { name: "Lantern Run", palette: "dusk", brief: "Dusk delivery: three lit rings to Lantern Isle, crate on the harbour target.",
-    fuel: 90, objectives: [
-      { type: "ring", x: 1100, z: 250, alt: 250, r: 54, label: "Ring 1 · dusk" },
-      { type: "ring", x: 2000, z: 380, alt: 290, r: 50, label: "Ring 2 · lanterns below" },
-      { type: "drop", x: 2700, z: 420, alt: 300, r: 120, label: "Harbour drop" },
-      { type: "land", label: "Land back on Home Cay" } ] },
-  { name: "Storm Gates", palette: "dusk", brief: "Crosswind gates around Gull Rock. Small rings, big gusts — throttle discipline wins.",
-    fuel: 85, wind: 9, objectives: [
-      { type: "ring", x: 150, z: 1500, alt: 300, r: 46, label: "Gate 1" },
-      { type: "ring", x: 700, z: 2400, alt: 360, r: 44, label: "Gate 2" },
-      { type: "ring", x: 250, z: 3200, alt: 400, r: 44, label: "Gate 3 · Gull Rock" },
-      { type: "ring", x: -350, z: 2300, alt: 340, r: 46, label: "Gate 4" },
-      { type: "land", label: "Land back on Home Cay" } ] },
-  { name: "The Long Round", palette: "golden", brief: "Every island, one tank. Rings, a drop, a photo pass — then grease the landing.",
-    fuel: 80, wind: 5, objectives: [
-      { type: "ring", x: -1200, z: -500, alt: 240, r: 54, label: "Palm Sisters" },
-      { type: "drop", x: -2500, z: 350, alt: 0, r: 125, label: "Ember Atoll drop" },
-      { type: "photo", x: -1900, z: 2300, alt: 500, r: 560, label: "Veska photo pass" },
-      { type: "ring", x: 400, z: 3000, alt: 420, r: 52, label: "Gull Rock" },
-      { type: "ring", x: 1750, z: 1500, alt: 300, r: 52, label: "Port Saffron" },
-      { type: "land", label: "Land back on Home Cay" } ] },
-];
-
-export function newFlight(missionIdx) {
-  const m = MISSIONS[missionIdx];
-  return {
-    mission: missionIdx, obj: 0, state: "flying",
-    x: 0, z: -RUNWAY.length / 2 - 60, alt: RUNWAY.elev + 6,
-    heading: 0, pitch: 0, bank: 0, speed: 0, vspeed: 0, throttle: 0,
-    fuel: m.fuel, damage: 0, score: 0, time: 0, cargo: true,
-    message: "", messageT: 0, shake: 0, stall: false, onGround: true,
-    crates: [], splashes: [], sparks: [], trail: [],
-  };
-}
-
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export { clamp };
-
-// One physics step. input: {bank, pitch, throttleDelta, drop} each in -1..1 / boolean.
-// Returns event strings the caller turns into sound and score popups.
-export function stepFlight(f, input, dt) {
-  const events = [];
-  const m = MISSIONS[f.mission];
-  f.time += dt;
-  if (f.messageT > 0) f.messageT -= dt;
-
-  // Throttle and engine: fuel burn grows with throttle squared — discipline pays.
-  f.throttle = clamp(f.throttle + input.throttleDelta * dt * 0.55, 0, 1);
-  if (f.fuel <= 0) f.throttle = 0;
-  f.fuel = Math.max(0, f.fuel - dt * (0.1 + f.throttle * f.throttle * 0.42));
-
-  // Airspeed chases throttle, trades against climb, bleeds in hard turns.
-  const targetSpeed = 16 + f.throttle * 62;                       // m/s, ~31..152 kt
-  f.speed += (targetSpeed - f.speed) * Math.min(1, dt * 0.55);
-  f.speed -= Math.sin(f.pitch) * 9.8 * dt * 0.9;
-  f.speed -= Math.abs(f.bank) * 3.2 * dt;
-  f.speed = clamp(f.speed, 0, 92);
-  f.stall = !f.onGround && f.speed < 24;
-
-  // Attitude: bank turns the nose, pitch climbs or dives. Controls answer at every speed.
-  const authority = clamp(f.speed / 46, 0.25, 1.15);
-  f.bank += (input.bank * 0.95 - f.bank) * Math.min(1, dt * 4.2);
-  f.pitch += (input.pitch * 0.42 - f.pitch) * Math.min(1, dt * 3.4);
-  if (f.stall) f.pitch -= dt * 0.55;                              // nose drops in a stall
-  f.heading += Math.sin(f.bank) * 0.62 * authority * dt;
-
-  const wind = m.wind || 0;
-  const gust = wind ? Math.sin(f.time * 0.7) * wind : 0;
-  const vx = Math.sin(f.heading) * f.speed + gust;
-  const vz = Math.cos(f.heading) * f.speed;
-  f.x += vx * dt; f.z += vz * dt;
-  f.vspeed = Math.sin(f.pitch) * f.speed * 0.92 - (f.stall ? 7 : 0);
-  f.alt += f.vspeed * dt;
-
-  // World edge: a firm headwind pushes you back toward the islands.
-  const distC = Math.hypot(f.x, f.z);
-  if (distC > WORLD_R) {
-    f.x *= WORLD_R / distC; f.z *= WORLD_R / distC;
-    if (f.messageT <= 0) { f.message = "Turn back — open ocean, no fuel stops out there!"; f.messageT = 2.4; }
+  function createPlane() {
+    return {
+      x: 0, alt: 1750, speed: 118, heading: 128, bank: 0, pitch: 0,
+      throttle: 0.62, fuel: 100, hull: 100, score: 0, combo: 0, bestCombo: 0,
+      parcels: 6, rings: 0, delivered: 0, hits: 0,
+      mission: 0, missionDone: 0, glide: 0,
+      shake: 0, flash: 0, invuln: 0, stall: false, dropCooldown: 0, prop: 0
+    };
   }
 
-  // Ground contact: runway landing, rough landing, water, or a crash.
-  const ground = Math.max(terrainHeight(f.x, f.z), 0);
-  const overRunway = Math.abs(f.x - RUNWAY.x) < RUNWAY.width / 2 + 6 &&
-                     Math.abs(f.z - RUNWAY.z) < RUNWAY.length / 2;
-  if (f.alt <= ground + 3) {
-    f.alt = ground + 3;
-    const gentle = f.vspeed > -9 && Math.abs(f.bank) < 0.38;
-    if (f.onGround) {
-      f.pitch *= 0.8;
-      if (f.speed > 30 && f.pitch > 0.03) f.onGround = false;     // lifted off
-      // Rolled to a stop on the strip with the landing objective active: sortie done.
-      if (overRunway && currentObjective(f)?.type === "land" && f.speed < 30 && f.time > 25) {
-        completeObjective(f, events, 600 + Math.round((100 - f.damage) * 2));
+  function banner(state, text, sub) {
+    state.banner = { text: text, sub: sub || "", t: 2.6 };
+  }
+
+  function damage(state, amount, label, sx, sy) {
+    var p = state.plane;
+    if (p.invuln > 0) return;
+    p.hull = Math.max(0, p.hull - amount);
+    p.combo = 0; p.invuln = 1.1; p.shake = 1; p.flash = 0.55; p.hits++;
+    SP.audio.thud();
+    SP.world.burst(state.world, sx || 640, sy || 400, "#ffb15e", 22, 170);
+    SP.world.floater(state.world, sx || 640, (sy || 400) - 46, label + "  -" + amount + " HULL", "#ff9d7a");
+    if (p.hull <= 0) endSortie(state, false, "The little courier ditched in the lagoon.");
+  }
+
+  function endSortie(state, won, reason) {
+    state.mode = "end";
+    state.won = won;
+    state.endReason = reason;
+    state.plane.score += won ? Math.round(state.plane.fuel * 4 + state.plane.hull * 6) : 0;
+    SP.audio.setFlight(0, 0, false);
+    if (won) SP.audio.fanfare();
+  }
+
+  function completeMission(state) {
+    var p = state.plane, done = SP.MISSIONS[p.mission];
+    p.score += 600 + p.mission * 250;
+    if (p.mission >= SP.MISSIONS.length - 1) {
+      endSortie(state, true, "Touchdown on Ember Strip. Every parcel home before dark.");
+      return;
+    }
+    p.mission++; p.missionDone = 0; p.glide = 0;
+    p.fuel = Math.min(100, p.fuel + 26);
+    p.hull = Math.min(100, p.hull + 14);
+    p.parcels = Math.max(p.parcels, 5);
+    state.world.runwayZ = 1.35;
+    banner(state, done.name + " COMPLETE", "Next: " + SP.MISSIONS[p.mission].brief + "   (+fuel, +hull)");
+    SP.audio.delivered();
+  }
+
+  function award(state, base, label, sx, sy) {
+    var p = state.plane;
+    p.combo++; p.bestCombo = Math.max(p.bestCombo, p.combo);
+    var points = base + (p.combo - 1) * 40;
+    p.score += points;
+    SP.world.floater(state.world, sx, sy - 54, label + "  +" + points, "#ffd977");
+    return points;
+  }
+
+  /* Objects resolve as they sweep past the plane (z crosses ~0). */
+  function resolveObjects(state, W, H) {
+    var p = state.plane, world = state.world;
+    world.objects.forEach(function (o) {
+      if (o.resolved || o.z > 0.035 || o.kind === "isle") return;
+      o.resolved = true;
+      var pr = SP.world.project(world, p, o, W, H);
+      var dx = o.x - p.x, dAlt = (o.alt - p.alt) / 1050;
+      var dist = Math.sqrt(dx * dx + dAlt * dAlt);
+      if (o.kind === "ring" || o.kind === "gate") {
+        if (dist < (o.kind === "ring" ? 0.36 : 0.30)) {
+          o.hit = true; p.rings++;
+          if (SP.MISSIONS[p.mission].id === "rings" && o.kind === "ring") p.missionDone++;
+          p.fuel = Math.min(100, p.fuel + 2.5);
+          award(state, o.kind === "ring" ? 250 : 180, o.kind === "ring" ? "RING!" : "GLIDE GATE!", 640, 300);
+          SP.world.burst(world, 640, 330, "#ffd977", 30, 210);
+          SP.audio.ring(p.combo);
+          if (SP.MISSIONS[p.mission].id !== "landing" && p.missionDone >= SP.MISSIONS[p.mission].need) completeMission(state);
+        } else {
+          p.combo = 0;
+          SP.world.floater(world, pr.x, Math.max(150, pr.y - 40), "MISSED", "#cfe3ff");
+        }
+      } else if (o.kind === "balloon") {
+        if (dist < 0.30) damage(state, 16, "BALLOON STRIKE!", pr.x, pr.y);
+      } else if (o.kind === "storm") {
+        if (dist < 0.44) { damage(state, 12, "STORM CELL!", pr.x, pr.y); p.alt = Math.max(420, p.alt - 260); }
+      } else if (o.kind === "birds") {
+        if (dist < 0.34) damage(state, 8, "BIRD STRIKE!", pr.x, pr.y);
+      } else if (o.kind === "pad" && !o.dropped) {
+        p.combo = 0;
+        SP.world.floater(world, pr.x, pr.y - 70, "PAD MISSED — SPACE TO DROP", "#cfe3ff");
       }
-    } else if (overRunway && gentle && f.speed < 58) {
-      f.onGround = true; f.pitch = 0; events.push("touchdown");
-      say(f, "Touchdown! Roll her to a stop on the strip.");
-    } else if (ground > 2 && gentle && f.speed < 40) {
-      f.onGround = true; f.damage += 12; f.shake = 0.5; events.push("rough");
-      say(f, "Rough field landing — airframe bent (+12 damage). Take off and use the strip!");
+    });
+  }
+
+  function dropParcel(state, W, H) {
+    var p = state.plane, world = state.world;
+    if (state.mode !== "play" || p.dropCooldown > 0) return;
+    if (p.parcels <= 0) { banner(state, "NO PARCELS LEFT", "Finish the run on rings and nerve."); return; }
+    p.parcels--; p.dropCooldown = 0.55;
+    SP.audio.drop();
+    var best = null;
+    world.objects.forEach(function (o) {
+      if (o.kind === "pad" && !o.dropped && o.z > 0.02 && o.z < 0.46) {
+        if (!best || o.z < best.z) best = o;
+      }
+    });
+    if (!best) {
+      world.parcels.push({ x: W / 2, y: H * 0.62, vx: 0, vy: 60, t: 0, hit: false });
+      SP.world.floater(world, W / 2, H * 0.52, "PARCEL AWAY… no pad below", "#cfe3ff");
+      return;
+    }
+    best.dropped = true; best.resolved = true;
+    var pr = SP.world.project(world, p, best, W, H);
+    var align = Math.abs(best.x - p.x);
+    var tooHigh = p.alt > 2250;
+    world.parcels.push({ x: W / 2, y: H * 0.62, tx: pr.x, ty: pr.y - 18, t: 0, hit: align < 0.44 && !tooHigh });
+    if (align < 0.44 && !tooHigh) {
+      var bullseye = align < 0.16;
+      p.delivered++;
+      if (SP.MISSIONS[p.mission].id === "drops") p.missionDone++;
+      award(state, bullseye ? 520 : 340, bullseye ? "BULLSEYE DELIVERY!" : "DELIVERED!", pr.x, pr.y - 30);
+      SP.world.burst(world, pr.x, pr.y - 24, "#9fe8b1", 26, 160);
+      SP.audio.delivered();
+      if (SP.MISSIONS[p.mission].id === "drops" && p.missionDone >= SP.MISSIONS[p.mission].need) completeMission(state);
     } else {
-      f.damage = 100; f.state = "crashed"; f.shake = 1; events.push("crash");
-    }
-    if (f.onGround) f.speed = Math.max(0, f.speed - dt * (f.throttle > 0.6 ? -6 : 14));
-  } else if (f.alt > ground + 14) f.onGround = false;
-
-  // Cargo drop: the crate falls with your momentum; judge where it lands.
-  if (input.drop && f.cargo && !f.onGround) {
-    f.cargo = false;
-    f.crates.push({ x: f.x, z: f.z, alt: f.alt - 4, vx, vz, va: f.vspeed - 2 });
-    events.push("drop");
-  }
-  for (const c of f.crates) {
-    c.va -= 9.8 * dt; c.x += c.vx * dt; c.z += c.vz * dt; c.alt += c.va * dt;
-    c.vx *= (1 - dt * 0.35); c.vz *= (1 - dt * 0.35);
-    if (c.alt <= Math.max(terrainHeight(c.x, c.z), 0) && !c.done) {
-      c.done = true;
-      const o = currentObjective(f);
-      if (o?.type === "drop") {
-        const d = Math.hypot(c.x - o.x, c.z - o.z);
-        if (d < o.r) { completeObjective(f, events, Math.round(500 + (1 - d / o.r) * 500)); }
-        else { say(f, `Crate down ${Math.round(d)} m from the target — a spare is loaded.`); f.cargo = true; events.push("splash"); }
-      } else events.push("splash");
-    }
-  }
-  f.crates = f.crates.filter(c => !c.done || f.time % 1 < 0.98);
-
-  // Ring and photo objectives complete by flying through / past them.
-  const o = currentObjective(f);
-  if (o && (o.type === "ring" || o.type === "photo")) {
-    const d = Math.hypot(f.x - o.x, f.z - o.z);
-    if (o.type === "ring" && d < o.r && Math.abs(f.alt - o.alt) < o.r * 1.05 && !f.onGround) {
-      const centred = 1 - Math.min(1, Math.abs(f.alt - o.alt) / o.r);
-      completeObjective(f, events, Math.round(400 + centred * 400 + f.speed * 2));
-    } else if (o.type === "photo" && d < o.r && f.alt < o.alt + 90 && !f.onGround) {
-      completeObjective(f, events, 800); say(f, "Postcard shot in the can!");
+      p.combo = 0;
+      SP.world.floater(world, pr.x, pr.y - 84, tooHigh ? "TOO HIGH — DIVE BELOW 2,250 FT" : "SPLASH! OFF THE PAD", "#ffb15e");
+      SP.world.burst(world, pr.x, pr.y - 10, "#bfe6ff", 18, 120);
     }
   }
 
-  if (f.damage >= 100 && f.state === "flying") { f.state = "crashed"; events.push("crash"); }
-  if (f.shake > 0) f.shake = Math.max(0, f.shake - dt * 1.6);
-  return events;
-}
+  function updateFlight(state, input, dt, W, H) {
+    var p = state.plane, world = state.world;
+    if (input.thrUp) p.throttle = U.clamp(p.throttle + dt * 0.55, 0, 1);
+    if (input.thrDown) p.throttle = U.clamp(p.throttle - dt * 0.55, 0, 1);
 
-export function currentObjective(f) { return MISSIONS[f.mission].objectives[f.obj] || null; }
+    var bankTarget = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    var pitchTarget = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+    if (input.mouseActive) {
+      bankTarget = U.clamp((input.mouseX - 0.5) * 2.6, -1, 1);
+      pitchTarget = U.clamp((0.52 - input.mouseY) * 2.6, -1, 1);
+    }
+    p.bank = U.lerp(p.bank, bankTarget, 1 - Math.pow(0.0015, dt));
+    p.pitch = U.lerp(p.pitch, pitchTarget, 1 - Math.pow(0.004, dt));
 
-function say(f, text) { f.message = text; f.messageT = 3.4; }
+    var targetSpeed = 52 + p.throttle * 118 + (input.boost ? 26 : 0) - p.pitch * 17;
+    p.speed = U.lerp(p.speed, targetSpeed, 1 - Math.pow(0.08, dt));
+    p.stall = p.speed < 70;
+    if (p.stall) {
+      p.alt -= dt * 330;
+      if (!state.stallWarned) { SP.audio.warn(); state.stallWarned = true; }
+    } else state.stallWarned = false;
 
-function completeObjective(f, events, points) {
-  f.score += points;
-  f.obj += 1;
-  f.cargo = true;                                                 // fresh crate for the next drop
-  events.push("objective:" + points);
-  const next = currentObjective(f);
-  say(f, next ? `Objective complete (+${points}). Next: ${next.label}` : `All objectives complete (+${points})!`);
-  if (!next) { f.state = "complete"; events.push("complete"); }
-}
+    p.x = U.clamp(p.x + (p.bank * 0.62 + world.gust * 0.30) * dt * (p.speed / 118), -1.25, 1.25);
+    p.heading = (p.heading + p.bank * dt * 24 + 360) % 360;
+    p.alt = U.clamp(p.alt + p.pitch * dt * (240 + p.speed * 2.1), 330, 3450);
+    if (p.alt <= 345 && p.pitch < -0.25) {
+      p.alt = 520; p.pitch = 0.25;
+      damage(state, 14, "WAVE TOP!", W / 2, H * 0.66);
+    }
 
-export function finishScore(f) {
-  const fuelBonus = Math.round(f.fuel * 6);
-  const hullBonus = Math.round((100 - f.damage) * 4);
-  const timeBonus = Math.max(0, Math.round(900 - f.time * 2));
-  return { fuelBonus, hullBonus, timeBonus, total: f.score + fuelBonus + hullBonus + timeBonus };
-}
+    p.fuel -= dt * (0.34 + p.throttle * 0.62 + (input.boost ? 0.5 : 0));
+    if (p.fuel <= 0) { p.fuel = 0; endSortie(state, false, "Tanks dry over the reef — a long glide to the shallows."); return; }
+
+    p.prop += dt * (6 + p.throttle * 46);
+    p.shake = Math.max(0, p.shake - dt * 1.7);
+    p.flash = Math.max(0, p.flash - dt * 1.4);
+    p.invuln = Math.max(0, p.invuln - dt);
+    p.dropCooldown = Math.max(0, p.dropCooldown - dt);
+    if (state.banner) { state.banner.t -= dt; if (state.banner.t <= 0) state.banner = null; }
+
+    /* Exhaust + wingtip vapour make speed readable in a still frame. */
+    if (Math.random() < 0.85) {
+      world.particles.push({
+        x: W / 2 - 150 - p.bank * 30, y: H * 0.615, vx: -26 - p.bank * 40, vy: 66,
+        life: 0.5, colour: "rgba(255,240,220,0.55)", r: 3.2
+      });
+      world.particles.push({
+        x: W / 2 + 150 - p.bank * 30, y: H * 0.615, vx: 26 - p.bank * 40, vy: 66,
+        life: 0.5, colour: "rgba(255,240,220,0.55)", r: 3.2
+      });
+    }
+
+    /* Falling parcels arc toward their pad. */
+    for (var i = world.parcels.length - 1; i >= 0; i--) {
+      var parcel = world.parcels[i];
+      parcel.t += dt * 1.5;
+      if (parcel.tx !== undefined) {
+        parcel.x = U.lerp(W / 2, parcel.tx, parcel.t);
+        parcel.y = U.lerp(H * 0.62, parcel.ty, parcel.t * parcel.t);
+      } else { parcel.y += dt * 260; parcel.x += p.bank * dt * 90; }
+      if (parcel.t >= 1) world.parcels.splice(i, 1);
+    }
+
+    resolveObjects(state, W, H);
+
+    if (SP.MISSIONS[p.mission].id === "landing" && state.mode === "play") {
+      var idealAlt = 520 + world.runwayZ * 1750;
+      var onPath = Math.abs(p.x) < 0.38 && Math.abs(p.alt - idealAlt) < 460 && p.speed < 158;
+      p.glide = U.clamp(p.glide + (onPath ? dt * 8.5 : -dt * 3.2), 0, 100);
+      state.idealAlt = idealAlt; state.onPath = onPath;
+      if (world.runwayZ <= 0.02) {
+        if (p.glide >= 52 && Math.abs(p.x) < 0.55) {
+          p.missionDone = 1;
+          completeMission(state);
+        } else {
+          damage(state, 18, "HARD ARRIVAL — GO AROUND!", W / 2, H * 0.6);
+          if (state.mode === "play") { world.runwayZ = 0.85; p.glide = Math.max(0, p.glide - 30); p.alt = Math.max(p.alt, 1300); }
+        }
+      }
+    }
+    SP.audio.setFlight(p.throttle, p.speed, state.mode === "play");
+  }
+
+  SP.flight = {
+    createPlane: createPlane, updateFlight: updateFlight,
+    dropParcel: dropParcel, banner: banner, damage: damage, endSortie: endSortie
+  };
+})(window.SKYPOST);

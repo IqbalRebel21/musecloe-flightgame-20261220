@@ -1,66 +1,65 @@
-// audio.js — every sound synthesised with WebAudio: engine, wind, chimes, thuds. No files.
-let ctx = null, master = null, engineOsc = null, engineGain = null, windGain = null;
-export let muted = false;
+/* SKYPOST audio: tiny WebAudio engine hum, wind, chimes and thuds. No assets. */
+window.SKYPOST = window.SKYPOST || {};
+(function (SP) {
+  "use strict";
+  var ctx = null, engine = null, engineGain = null, windGain = null, muted = false;
 
-export function initAudio() {
-  if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
-  try {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    master = ctx.createGain(); master.gain.value = 0.5;
-    const comp = ctx.createDynamicsCompressor();
-    master.connect(comp); comp.connect(ctx.destination);
-    // Engine: two detuned saws through a lowpass, pitch follows throttle.
-    engineOsc = ctx.createOscillator(); engineOsc.type = "sawtooth"; engineOsc.frequency.value = 62;
-    const sub = ctx.createOscillator(); sub.type = "square"; sub.frequency.value = 31;
-    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 420;
+  function ensureAudio() {
+    if (ctx) { if (ctx.state === "suspended") ctx.resume(); return ctx; }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    engine = ctx.createOscillator();
+    engine.type = "sawtooth";
+    engine.frequency.value = 72;
+    var filter = ctx.createBiquadFilter();
+    filter.type = "lowpass"; filter.frequency.value = 420;
     engineGain = ctx.createGain(); engineGain.gain.value = 0;
-    engineOsc.connect(lp); sub.connect(lp); lp.connect(engineGain); engineGain.connect(master);
-    engineOsc.start(); sub.start();
-    engineOsc._sub = sub;
-    // Wind: looping filtered noise, gain follows airspeed.
-    const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-    const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 700; bp.Q.value = 0.6;
+    engine.connect(filter); filter.connect(engineGain); engineGain.connect(ctx.destination);
+    engine.start();
+    var len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var data = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    var wind = ctx.createBufferSource(); wind.buffer = buf; wind.loop = true;
+    var windFilter = ctx.createBiquadFilter();
+    windFilter.type = "bandpass"; windFilter.frequency.value = 900; windFilter.Q.value = 0.6;
     windGain = ctx.createGain(); windGain.gain.value = 0;
-    src.connect(bp); bp.connect(windGain); windGain.connect(master); src.start();
-  } catch (e) { ctx = null; }
-}
+    wind.connect(windFilter); windFilter.connect(windGain); windGain.connect(ctx.destination);
+    wind.start();
+    return ctx;
+  }
 
-export function engineSound(throttle, speed01, flying) {
-  if (!ctx || muted) return;
-  const t = ctx.currentTime;
-  engineOsc.frequency.setTargetAtTime(52 + throttle * 88, t, 0.08);
-  engineOsc._sub.frequency.setTargetAtTime(26 + throttle * 44, t, 0.08);
-  engineGain.gain.setTargetAtTime(flying ? 0.05 + throttle * 0.075 : 0, t, 0.12);
-  windGain.gain.setTargetAtTime(flying ? speed01 * 0.11 : 0, t, 0.15);
-}
+  function tone(freq, dur, type, vol, slideTo) {
+    if (!ensureAudio() || muted) return;
+    var t = ctx.currentTime, osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = type || "sine"; osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol || 0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  }
 
-function tone(f0, f1, dur, type, vol, delay = 0) {
-  if (!ctx || muted) return;
-  const t = ctx.currentTime + delay;
-  const o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.setValueAtTime(f0, t);
-  o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(vol, t + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
-}
-
-export const sfx = {
-  ring:   () => { tone(880, 880, .14, "sine", .16); tone(1318, 1318, .22, "sine", .14, .09); },
-  drop:   () => tone(520, 180, .35, "triangle", .12),
-  splash: () => tone(300, 90, .3, "triangle", .1),
-  thud:   () => tone(110, 45, .28, "sine", .3),
-  alarm:  () => { tone(1180, 1180, .12, "square", .05); tone(1180, 1180, .12, "square", .05, .18); },
-  fanfare:() => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, .3, "triangle", .15, i * .13)),
-  click:  () => tone(660, 660, .06, "sine", .08),
-};
-
-export function toggleMute() {
-  muted = !muted;
-  if (master) master.gain.value = muted ? 0 : 0.5;
-  return muted;
-}
+  SP.audio = {
+    unlock: function () { ensureAudio(); },
+    toggleMute: function () { muted = !muted; return muted; },
+    isMuted: function () { return muted; },
+    setFlight: function (throttle, speed, flying) {
+      if (!ctx || muted) { if (engineGain) engineGain.gain.value = 0; if (windGain) windGain.gain.value = 0; return; }
+      var t = ctx.currentTime;
+      engine.frequency.setTargetAtTime(58 + throttle * 95, t, 0.08);
+      engineGain.gain.setTargetAtTime(flying ? 0.028 + throttle * 0.03 : 0, t, 0.12);
+      windGain.gain.setTargetAtTime(flying ? Math.min(0.05, speed / 3600) : 0, t, 0.15);
+    },
+    ring: function (combo) { tone(660 + combo * 60, 0.22, "sine", 0.14); tone(990 + combo * 60, 0.3, "sine", 0.09); },
+    drop: function () { tone(880, 0.45, "sine", 0.1, 220); },
+    delivered: function () { tone(523, 0.16, "triangle", 0.14); setTimeout(function () { tone(784, 0.24, "triangle", 0.14); }, 110); },
+    thud: function () { tone(90, 0.28, "sine", 0.22, 42); },
+    warn: function () { tone(1180, 0.12, "square", 0.045); },
+    fanfare: function () {
+      [523, 659, 784, 1046].forEach(function (f, i) {
+        setTimeout(function () { tone(f, 0.34, "triangle", 0.13); }, i * 130);
+      });
+    }
+  };
+})(window.SKYPOST);
