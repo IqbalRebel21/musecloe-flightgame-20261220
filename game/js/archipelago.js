@@ -370,6 +370,54 @@
     }
   }
 
+  /* The pilot logbook: one entry template per mission outcome, filled
+     with the numbers the flight actually produced. The end screen and
+     the courier office both read the sortie back in these words. */
+  var LOGBOOK = {
+    rings: "Rings {done}/{need} threaded, combo x{combo}, hull {hull}%.",
+    drops: "Parcels {done}/{need} delivered, {parcels} still aboard.",
+    landing: "Ember Strip reached at {speed} knots, hull {hull}%.",
+    fuel: "Fuel {fuel}% on arrival; throttle discipline noted.",
+    score: "Sortie score {score}; rank held: {rank}."
+  };
+
+  function logbookLine(kind, values) {
+    var line = LOGBOOK[kind] || "";
+    Object.keys(values || {}).forEach(function (key) {
+      line = line.split("{" + key + "}").join(String(values[key]));
+    });
+    return line;
+  }
+
+  /* Achievements a courier can earn, checked against a finished
+     sortie. Each names the feat in plain words and the test is a
+     function of the plane state, so the title screen can show which
+     badges are already pinned to the office wall. */
+  var ACHIEVEMENTS = [
+    { id: "first-ring", label: "First ring threaded",
+      test: function (p) { return p.rings >= 1; } },
+    { id: "ring-chain", label: "Full ring chain",
+      test: function (p) { return p.rings >= 5; } },
+    { id: "all-parcels", label: "Every parcel delivered",
+      test: function (p) { return p.delivered >= 3; } },
+    { id: "untouched", label: "Sortie without a scratch",
+      test: function (p) { return p.hull >= 100; } },
+    { id: "combo-five", label: "Combo x5 held",
+      test: function (p) { return p.bestCombo >= 5; } },
+    { id: "fuel-miser", label: "Landed with fuel to spare",
+      test: function (p) { return p.fuel >= 40; } },
+    { id: "storm-rider", label: "Storm landing completed",
+      test: function (p) { return p.mission >= 2 && p.glide >= 100; } },
+    { id: "high-score", label: "Nine thousand on one sortie",
+      test: function (p) { return p.score >= 9000; } }
+  ];
+
+  function achievementsEarned(plane) {
+    return ACHIEVEMENTS.filter(function (badge) {
+      try { return badge.test(plane); } catch (e) { return false; }
+    }).map(function (badge) { return badge.label; });
+  }
+
   SP.archipelago = {
     BIOMES: BIOMES,
     LANDMARKS: LANDMARKS,
@@ -393,6 +441,10 @@
     logLine: logLine,
     HARBOURS: HARBOURS,
     drawLanternString: drawLanternString,
-    drawBuoyChannel: drawBuoyChannel
+    drawBuoyChannel: drawBuoyChannel,
+    LOGBOOK: LOGBOOK,
+    ACHIEVEMENTS: ACHIEVEMENTS,
+    logbookLine: logbookLine,
+    achievementsEarned: achievementsEarned
   };
 })(window.SKYPOST);
