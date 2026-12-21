@@ -23,6 +23,8 @@
 
   function newSortie(sortie, mode) {
     var world = SP.world.createWorld(20261220, sortie);
+    /* Each sortie flies a different light: dusk, dawn, bright day, repeat. */
+    world.biome = ["dusk", "dawn", "day"][(sortie - 1) % 3];
     state = {
       mode: mode || "title", sortie: sortie, world: world,
       plane: SP.flight.createPlane(), banner: null, elapsed: 0,
@@ -54,6 +56,7 @@
       if (extra) for (var k in extra) o[k] = extra[k];
       world.objects.push(o);
     }
+    world.biome = name === "volcano" ? "day" : name === "storm" ? "dawn" : "dusk";
     if (name === "cover") {
       p.bank = 0.34; p.pitch = 0.22; p.alt = 1760; p.speed = 147; p.throttle = 0.78;
       p.heading = 128; p.score = 2450; p.combo = 3; p.rings = 3; p.missionDone = 3;
@@ -64,6 +67,8 @@
       add("birds", -0.95, 2520, 0.48);
       add("isle", -1.18, 0, 0.40, { palms: 5, lighthouse: true, village: true });
       add("isle", 1.12, 0, 0.36, { palms: 5, lighthouse: false, village: true });
+      add("pad", -0.88, 0, 0.68, { palms: 5, village: true });
+      add("isle", 0.96, 0, 0.74, { palms: 4, lighthouse: true, village: false });
       SP.world.floater(world, 786, 202, "RING!  +330", "#ffd977");
     } else if (name === "storm") {
       p.mission = 1; p.missionDone = 1; p.delivered = 1; p.rings = 5;
@@ -86,6 +91,20 @@
       add("storm", -1.05, 2150, 0.55);
       add("balloon", 1.05, 2100, 0.58);
       add("birds", -0.72, 2420, 0.78);
+    } else if (name === "volcano") {
+      /* Bright-day photo pass: turquoise sea, green isles, ring chain ahead. */
+      p.mission = 0; p.missionDone = 2; p.rings = 2; p.delivered = 0;
+      p.bank = -0.30; p.pitch = 0.16; p.alt = 2120; p.speed = 158; p.throttle = 0.88;
+      p.heading = 74; p.score = 1730; p.combo = 2; p.fuel = 86; p.hull = 100; p.parcels = 5;
+      add("ring", -0.10, 2280, 0.36);
+      add("ring", 0.55, 2520, 0.62);
+      add("ring", -0.62, 2760, 0.84);
+      add("balloon", 1.05, 2460, 0.50);
+      add("birds", -1.02, 2680, 0.55);
+      add("isle", -1.22, 0, 0.38, { palms: 6, lighthouse: true, village: true });
+      add("isle", 1.18, 0, 0.34, { palms: 6, lighthouse: false, village: true });
+      add("pad", 0.92, 0, 0.66, { palms: 5, village: true });
+      SP.world.floater(world, 700, 196, "RING!  +290", "#0b6b8c");
     } else if (name === "end") {
       state.mode = "end"; state.won = true;
       state.endReason = "Touchdown on Ember Strip. Every parcel home before dark.";

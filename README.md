@@ -5,11 +5,12 @@
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/IqbalRebel21/musecloe-flightgame-20261220/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 
 A chase-view seaplane courier game over a bright procedural archipelago.
-Six sorties — gold ring runs, parachute crate drops, a volcano photo pass,
-dusk lantern deliveries and crosswind storm gates — each ending with a
-landing back on Home Cay. Fuel burn grows with throttle squared and the
-hull remembers every rough arrival, so a sortie is a chain of decisions,
-not just a joyride.
+Every sortie chains 3 missions — a 5-ring gold run, 3 parachute parcel
+drops on lit island pads, then a storm glide-path landing on Ember Strip —
+and sorties repeat in 3 lights (ember dusk, teal dawn, bright turquoise
+day) with gusts, balloons, bird flocks and storm cells as hazards. Fuel
+burn grows with throttle squared and the hull remembers every rough
+arrival, so a sortie is a chain of decisions, not just a joyride.
 
 ## Play
 
@@ -47,7 +48,7 @@ target marker that clamps to the screen edge when the objective is behind you.
 - `game/js/main.js` — loop, input, state machine, screenshot scenes
 - `main.ts` — copies `game/` + `screenshots/` to `/output`, writes the dossier
 
-Screenshot scenes: `?shot=cover`, `?shot=storm`, `?shot=landing`, `?shot=title`
+Screenshot scenes: `?shot=cover`, `?shot=storm`, `?shot=landing`, `?shot=volcano`
 (see `shots.json`).
 
 ## License

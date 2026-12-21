@@ -18,14 +18,20 @@
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   }
 
+  function biomeOf(state) { return state.world.biome || "dusk"; }
+
   function drawSky(ctx, state, W, H) {
     var storm = SP.MISSIONS[state.plane.mission].id === "landing" ? 1 : 0;
+    var biome = biomeOf(state);
     var g = ctx.createLinearGradient(0, 0, 0, H * 0.46);
-    if (storm) { g.addColorStop(0, "#141c38"); g.addColorStop(0.55, "#33406e"); g.addColorStop(0.86, "#8a5f74"); g.addColorStop(1, "#d98a6a"); }
+    if (biome === "day") { g.addColorStop(0, "#1d7fd6"); g.addColorStop(0.45, "#4fc3e8"); g.addColorStop(0.8, "#a8ecdf"); g.addColorStop(1, "#eaffd9"); }
+    else if (biome === "dawn") { g.addColorStop(0, "#123a5e"); g.addColorStop(0.45, "#1f7a8c"); g.addColorStop(0.78, "#7fd1ae"); g.addColorStop(1, "#ffe9a8"); }
+    else if (storm) { g.addColorStop(0, "#141c38"); g.addColorStop(0.55, "#33406e"); g.addColorStop(0.86, "#8a5f74"); g.addColorStop(1, "#d98a6a"); }
     else { g.addColorStop(0, "#1c2a57"); g.addColorStop(0.42, "#46639e"); g.addColorStop(0.74, "#d97e8c"); g.addColorStop(1, "#ffc46b"); }
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.46 + 2);
-    /* Early stars up top. */
+    /* Early stars up top (never in daylight). */
     var rand = U.rng(4242);
+    if (biome === "day") rand = function () { return 2; };
     ctx.fillStyle = "rgba(255,246,220,0.85)";
     for (var i = 0; i < 90; i++) {
       var sx = rand() * W, sy = rand() * H * 0.24, r = rand() * 1.5 + 0.4;
@@ -34,7 +40,8 @@
     }
     ctx.globalAlpha = 1;
     /* Low ember sun, left of the flight path, with a halo. */
-    var sunX = W * 0.30 - state.plane.x * 26, sunY = H * 0.375;
+    var sunX = W * (biome === "day" ? 0.78 : 0.30) - state.plane.x * 26;
+    var sunY = H * (biome === "day" ? 0.16 : biome === "dawn" ? 0.30 : 0.375);
     var halo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 240);
     halo.addColorStop(0, "rgba(255,214,140,0.85)");
     halo.addColorStop(0.35, "rgba(255,160,110,0.34)");
@@ -61,7 +68,10 @@
     SP.BACKDROP.forEach(function (isle, idx) {
       var cx = isle.x * W - state.plane.x * (14 + idx * 7);
       var w = isle.w * W, h = isle.h * H;
-      var tones = ["#3d4a7d", "#4c5a8c", "#5d6a9c"];
+      var biome = biomeOf(state);
+      var tones = biome === "day" ? ["#1e7a5a", "#2b9a68", "#57b877"]
+        : biome === "dawn" ? ["#175263", "#1f6f6a", "#2f8f74"]
+        : ["#3d4a7d", "#4c5a8c", "#5d6a9c"];
       var tone = tones[isle.tone];
       poly(ctx, [[cx - w / 2, horizon + 4], [cx - w * 0.28, horizon - h * 0.55],
         [cx - w * 0.08, horizon - h], [cx + w * 0.14, horizon - h * 0.82],
@@ -91,9 +101,18 @@
 
   function drawSea(ctx, state, W, H) {
     var horizon = H * 0.435;
+    var biome = biomeOf(state);
     var g = ctx.createLinearGradient(0, horizon, 0, H);
-    g.addColorStop(0, "#e8956d"); g.addColorStop(0.10, "#4e8fa8");
-    g.addColorStop(0.42, "#1f6f8b"); g.addColorStop(1, "#0d3d5c");
+    if (biome === "day") {
+      g.addColorStop(0, "#b8f2dc"); g.addColorStop(0.12, "#35c4b5");
+      g.addColorStop(0.45, "#1198b8"); g.addColorStop(1, "#076b96");
+    } else if (biome === "dawn") {
+      g.addColorStop(0, "#ffe9a8"); g.addColorStop(0.12, "#3fae9c");
+      g.addColorStop(0.45, "#14707e"); g.addColorStop(1, "#0a4058");
+    } else {
+      g.addColorStop(0, "#e8956d"); g.addColorStop(0.10, "#4e8fa8");
+      g.addColorStop(0.42, "#1f6f8b"); g.addColorStop(1, "#0d3d5c");
+    }
     ctx.fillStyle = g; ctx.fillRect(0, horizon, W, H - horizon);
     /* Sun glitter path. */
     var sunX = W * 0.30 - state.plane.x * 26, rand = U.rng(777);
@@ -129,6 +148,21 @@
       var rx = reef() * W, ry = horizon + 30 + Math.pow(reef(), 1.4) * (H - horizon - 60);
       ctx.globalAlpha = 0.075;
       ell(ctx, rx, ry, 44 + reef() * 84, 6 + reef() * 11, "#7fe3d4");
+    }
+    ctx.globalAlpha = 1;
+    /* Fishing fleet: hulls, sails and wakes so the sea reads inhabited. */
+    var fleet = U.rng(20261221);
+    for (var b = 0; b < 9; b++) {
+      var depthB = 0.12 + fleet() * 0.8;
+      var bx = ((fleet() * W + state.world.time * (4 + depthB * 14)) % (W + 160)) - 80;
+      var by = horizon + 26 + depthB * (H - horizon - 90);
+      var bs = 0.35 + depthB * 1.15;
+      ctx.globalAlpha = 0.55 + depthB * 0.45;
+      poly(ctx, [[bx - 26 * bs, by], [bx + 26 * bs, by], [bx + 17 * bs, by + 9 * bs], [bx - 17 * bs, by + 9 * bs]], b % 2 ? "#8c4a34" : "#24506e");
+      poly(ctx, [[bx, by - 34 * bs], [bx, by - 2 * bs], [bx + 19 * bs, by - 2 * bs]], "#fff6e0");
+      poly(ctx, [[bx - 3 * bs, by - 28 * bs], [bx - 3 * bs, by - 2 * bs], [bx - 16 * bs, by - 2 * bs]], b % 3 ? "#ffd977" : "#ff9a7a");
+      ctx.globalAlpha *= 0.5;
+      ell(ctx, bx - 34 * bs, by + 8 * bs, 30 * bs, 3.2 * bs, "#dff6ff");
     }
     ctx.globalAlpha = 1;
   }
@@ -385,7 +419,17 @@
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(-p.bank * 0.40);
-    var S = 1.06; /* wingspan ~640px: the aircraft owns the frame */
+    var S = 0.94; /* wingspan ~570px: hero aircraft, terrain still visible */
+
+    /* Wingtip contrails streaming back through the turn. */
+    [-1, 1].forEach(function (side) {
+      for (var c = 0; c < 7; c++) {
+        ctx.globalAlpha = 0.20 - c * 0.024;
+        ell(ctx, side * (308 + c * 13) * S, (16 + c * 17 + Math.sin(t * 7 + c) * 3) * S,
+          (16 + c * 9) * S, (4.5 + c * 1.7) * S, "#ffffff");
+      }
+    });
+    ctx.globalAlpha = 1;
 
     /* Floats (it is a seaplane courier) on struts, below the wings. */
     [-1, 1].forEach(function (side) {
