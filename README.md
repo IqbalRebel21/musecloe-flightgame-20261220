@@ -40,7 +40,8 @@ target marker that clamps to the screen edge when the objective is behind you.
 
 ## Layout
 
-- `game/js/world.js` — islands, heightfield, city/trees/boats/clouds, palettes
+- `game/js/world.js` — missions, spawning, projection, gusts
+- `game/js/archipelago.js` — 3 biome palettes, 5 named landmarks, boat fleet, route, ranks, landing grades
 - `game/js/flight.js` — physics, the six sorties, fuel, damage, scoring
 - `game/js/render.js` — pseudo-3D terrain, runway, rings, the seaplane
 - `game/js/hud.js` — lit instruments and screens

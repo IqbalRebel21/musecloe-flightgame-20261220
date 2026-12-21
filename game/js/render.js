@@ -150,21 +150,7 @@
       ell(ctx, rx, ry, 44 + reef() * 84, 6 + reef() * 11, "#7fe3d4");
     }
     ctx.globalAlpha = 1;
-    /* Fishing fleet: hulls, sails and wakes so the sea reads inhabited. */
-    var fleet = U.rng(20261221);
-    for (var b = 0; b < 9; b++) {
-      var depthB = 0.12 + fleet() * 0.8;
-      var bx = ((fleet() * W + state.world.time * (4 + depthB * 14)) % (W + 160)) - 80;
-      var by = horizon + 26 + depthB * (H - horizon - 90);
-      var bs = 0.35 + depthB * 1.15;
-      ctx.globalAlpha = 0.55 + depthB * 0.45;
-      poly(ctx, [[bx - 26 * bs, by], [bx + 26 * bs, by], [bx + 17 * bs, by + 9 * bs], [bx - 17 * bs, by + 9 * bs]], b % 2 ? "#8c4a34" : "#24506e");
-      poly(ctx, [[bx, by - 34 * bs], [bx, by - 2 * bs], [bx + 19 * bs, by - 2 * bs]], "#fff6e0");
-      poly(ctx, [[bx - 3 * bs, by - 28 * bs], [bx - 3 * bs, by - 2 * bs], [bx - 16 * bs, by - 2 * bs]], b % 3 ? "#ffd977" : "#ff9a7a");
-      ctx.globalAlpha *= 0.5;
-      ell(ctx, bx - 34 * bs, by + 8 * bs, 30 * bs, 3.2 * bs, "#dff6ff");
-    }
-    ctx.globalAlpha = 1;
+    SP.archipelago.drawFleet(ctx, state, W, H, horizon);
   }
 
   function drawPalm(ctx, x, y, s, lean) {
@@ -421,15 +407,7 @@
     ctx.rotate(-p.bank * 0.40);
     var S = 0.94; /* wingspan ~570px: hero aircraft, terrain still visible */
 
-    /* Wingtip contrails streaming back through the turn. */
-    [-1, 1].forEach(function (side) {
-      for (var c = 0; c < 7; c++) {
-        ctx.globalAlpha = 0.20 - c * 0.024;
-        ell(ctx, side * (308 + c * 13) * S, (16 + c * 17 + Math.sin(t * 7 + c) * 3) * S,
-          (16 + c * 9) * S, (4.5 + c * 1.7) * S, "#ffffff");
-      }
-    });
-    ctx.globalAlpha = 1;
+    SP.archipelago.drawContrails(ctx, t, S);
 
     /* Floats (it is a seaplane courier) on struts, below the wings. */
     [-1, 1].forEach(function (side) {
