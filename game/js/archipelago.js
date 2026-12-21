@@ -418,6 +418,43 @@
     }).map(function (badge) { return badge.label; });
   }
 
+  /* Callsigns the tower uses for the courier plane, rotated by sortie
+     so the radio never sounds the same two evenings running. */
+  var CALLSIGNS = [
+    "Skypost One", "Reef Runner", "Lantern", "Ember Wing",
+    "Parcel Fox", "Dusk Courier", "Tide Chaser", "Home Cay"
+  ];
+
+  function callsignForSortie(sortie) {
+    return CALLSIGNS[(sortie - 1) % CALLSIGNS.length];
+  }
+
+  /* Radio lines the tower speaks at each mission change. Short,
+     warm, and always naming the next heading to steer. */
+  var TOWER_LINES = [
+    "Skypost, wind calm over the reef. Rings are lit for you.",
+    "Parcels ready at Lantern Cay. Pads are glowing, aim true.",
+    "Storm over Ember Strip. Glide path lit, buoys blinking.",
+    "Bright day over the Sisters. Ring chain is up.",
+    "Home Cay in sight. Kettle is on, bring her in."
+  ];
+
+  function towerLine(leg) {
+    return TOWER_LINES[(leg - 1) % TOWER_LINES.length];
+  }
+
+  /* Compass point names for the heading tape, sixteen points so the
+     strip reads like a real instrument at any heading. */
+  var COMPASS_POINTS = [
+    "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+    "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
+  ];
+
+  function compassPoint(heading) {
+    var idx = Math.round(((heading % 360) + 360) % 360 / 22.5) % 16;
+    return COMPASS_POINTS[idx];
+  }
+
   SP.archipelago = {
     BIOMES: BIOMES,
     LANDMARKS: LANDMARKS,
@@ -445,6 +482,12 @@
     LOGBOOK: LOGBOOK,
     ACHIEVEMENTS: ACHIEVEMENTS,
     logbookLine: logbookLine,
-    achievementsEarned: achievementsEarned
+    achievementsEarned: achievementsEarned,
+    CALLSIGNS: CALLSIGNS,
+    TOWER_LINES: TOWER_LINES,
+    COMPASS_POINTS: COMPASS_POINTS,
+    callsignForSortie: callsignForSortie,
+    towerLine: towerLine,
+    compassPoint: compassPoint
   };
 })(window.SKYPOST);
