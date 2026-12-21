@@ -218,6 +218,7 @@
       ctx.font = "800 " + Math.max(9, 21 * s) + "px Trebuchet MS, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("DROP", x, py - prr * 0.52);
+      SP.archipelago.drawLanternString(ctx, x, py + prr * 0.42, prr * 2.5, t, "#ffd977");
     }
   }
 
@@ -560,7 +561,10 @@
     world.clouds.filter(function (c) { return c.z > 0.45; })
       .forEach(function (c) { drawCloud(ctx, c, state, W, H); });
 
-    if (SP.MISSIONS[p.mission].id === "landing") drawRunway(ctx, state, W, H);
+    if (SP.MISSIONS[p.mission].id === "landing") {
+      SP.archipelago.drawBuoyChannel(ctx, state, W, H, H * 0.435);
+      drawRunway(ctx, state, W, H);
+    }
 
     var sorted = world.objects.slice().sort(function (a, b) { return b.z - a.z; });
     sorted.forEach(function (o) {

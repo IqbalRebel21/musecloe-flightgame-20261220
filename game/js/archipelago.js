@@ -269,6 +269,107 @@
     return LOG_LINES[(leg - 1) % LOG_LINES.length];
   }
 
+  /* Harbours the courier serves. Each has a dock heading, a lantern
+     colour the pads are lit with, and the goods waiting on its jetty.
+     The renderer strings lantern lights along the shore of every
+     village island from this table, so a pad reads as inhabited. */
+  var HARBOURS = [
+    { name: "Home Cay dock", heading: 262, lantern: "#ffd977",
+      goods: ["Mail sacks", "Chart tubes"], boats: 4 },
+    { name: "Lantern Cay jetty", heading: 214, lantern: "#ffb36b",
+      goods: ["Medicine crate", "Lantern oil"], boats: 3 },
+    { name: "Ember Strip apron", heading: 359, lantern: "#9fe8b1",
+      goods: ["Birthday parcel"], boats: 1 },
+    { name: "Reef Sisters anchorage", heading: 74, lantern: "#7fe3d4",
+      goods: ["Mail sacks", "Medicine crate"], boats: 5 },
+    { name: "Cinder crater camp", heading: 128, lantern: "#ff9a7a",
+      goods: ["Chart tubes", "Lantern oil"], boats: 2 }
+  ];
+
+  /* Lantern string along a shore: posts with glowing lamps, sagging
+     wire between them, reflections trembling on the water below.
+     x/y is the centre of the string, width its span, t the world time
+     that makes each lamp breathe at its own rate. */
+  function drawLanternString(ctx, x, y, width, t, colour) {
+    var posts = 7;
+    var lampY = [];
+    ctx.strokeStyle = "rgba(40,30,20,0.8)";
+    ctx.lineWidth = 2;
+    for (var i = 0; i < posts; i++) {
+      var px = x - width / 2 + (width / (posts - 1)) * i;
+      var sag = Math.sin((i / (posts - 1)) * Math.PI) * width * 0.045;
+      var py = y - width * 0.10 + sag;
+      lampY.push([px, py]);
+      ctx.beginPath();
+      ctx.moveTo(px, y + width * 0.03);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(40,30,20,0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (var w = 0; w < lampY.length; w++) {
+      if (w === 0) ctx.moveTo(lampY[w][0], lampY[w][1]);
+      else {
+        var midX = (lampY[w - 1][0] + lampY[w][0]) / 2;
+        var midY = Math.max(lampY[w - 1][1], lampY[w][1]) + width * 0.035;
+        ctx.quadraticCurveTo(midX, midY, lampY[w][0], lampY[w][1]);
+      }
+    }
+    ctx.stroke();
+    for (var l = 0; l < lampY.length; l++) {
+      var glow = 0.72 + 0.28 * Math.sin(t * 3.1 + l * 1.7);
+      var r = width * 0.016 + 2;
+      ctx.globalAlpha = 0.30 * glow;
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.ellipse(lampY[l][0], lampY[l][1] + r, r * 2.6, r * 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = glow;
+      ctx.beginPath();
+      ctx.ellipse(lampY[l][0], lampY[l][1] + r, r, r * 1.25, 0, 0, Math.PI * 2);
+      ctx.fill();
+      /* Reflection: a short trembling dash on the water. */
+      ctx.globalAlpha = 0.35 * glow;
+      ctx.fillRect(lampY[l][0] - r * 0.8 + Math.sin(t * 5 + l) * 2,
+        y + width * 0.055, r * 1.6, 2.2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* Buoy channel marking the safe water into Ember Strip: alternating
+     red and green buoys with blinking tops, shrinking toward the
+     horizon. The landing mission flies between them. */
+  function drawBuoyChannel(ctx, state, W, H, horizon) {
+    var t = state.world.time;
+    for (var i = 0; i < 6; i++) {
+      var depth = i / 6;
+      var y = horizon + 18 + Math.pow(depth, 1.5) * (H - horizon - 120);
+      var spread = 40 + depth * W * 0.30;
+      var s = 0.4 + depth * 1.5;
+      [-1, 1].forEach(function (side) {
+        var x = W / 2 + side * spread - state.plane.x * 40 * depth;
+        var colour = side < 0 ? "#ff5a4e" : "#4ee88a";
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.moveTo(x - 7 * s, y);
+        ctx.lineTo(x + 7 * s, y);
+        ctx.lineTo(x + 3 * s, y - 12 * s);
+        ctx.lineTo(x - 3 * s, y - 12 * s);
+        ctx.closePath();
+        ctx.fill();
+        var blink = Math.sin(t * 4 + i * 1.3 + (side < 0 ? 0 : Math.PI)) > 0.3;
+        ctx.globalAlpha = blink ? 0.95 : 0.25;
+        ctx.beginPath();
+        ctx.ellipse(x, y - 16 * s, 3.4 * s, 3.4 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.4;
+        ctx.fillRect(x - 8 * s, y + 3 * s, 16 * s, 2);
+        ctx.globalAlpha = 1;
+      });
+    }
+  }
+
   SP.archipelago = {
     BIOMES: BIOMES,
     LANDMARKS: LANDMARKS,
@@ -289,6 +390,9 @@
     rankForScore: rankForScore,
     landingGrade: landingGrade,
     fuelPlan: fuelPlan,
-    logLine: logLine
+    logLine: logLine,
+    HARBOURS: HARBOURS,
+    drawLanternString: drawLanternString,
+    drawBuoyChannel: drawBuoyChannel
   };
 })(window.SKYPOST);
